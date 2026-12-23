@@ -46,7 +46,8 @@ pub struct Auth {
     client: Client,
     http: reqwest::Client,
     iap_keys: RwLock<Option<(JwkSet, Instant)>>,
-    ticket_key: Vec<u8>,
+    /// The key WebTransport tickets are signed with, and the same key to check them with.
+    ticket_key: (EncodingKey, DecodingKey),
     admins: RwLock<HashMap<(String, String), (bool, Instant)>>,
 }
 
@@ -84,6 +85,10 @@ impl Auth {
                 .with_context(|| format!("reading ticket key {}", path.display()))?,
             None => rand::random::<[u8; 32]>().to_vec(),
         };
+        // An empty key file would otherwise sign tickets anyone could forge.
+        let ticket_key = EncodingKey::from_secret(&ticket_key)
+            .and_then(|encoding| Ok((encoding, DecodingKey::from_secret(&ticket_key)?)))
+            .context("the ticket key is empty")?;
         Ok(Auth {
             config,
             client,
@@ -207,24 +212,15 @@ impl Auth {
             sub: format!("{namespace}/{name}"),
             exp,
         };
-        jsonwebtoken::encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &EncodingKey::from_secret(&self.ticket_key),
-        )
-        .expect("signing with HS256 can't fail")
+        jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.ticket_key.0)
+            .expect("signing with HS256 can't fail")
     }
 
     pub fn check_ticket(&self, ticket: &str, namespace: &str, name: &str) -> bool {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.sub = Some(format!("{namespace}/{name}"));
         validation.set_required_spec_claims(&["exp", "sub"]);
-        jsonwebtoken::decode::<TicketClaims>(
-            ticket,
-            &DecodingKey::from_secret(&self.ticket_key),
-            &validation,
-        )
-        .is_ok()
+        jsonwebtoken::decode::<TicketClaims>(ticket, &self.ticket_key.1, &validation).is_ok()
     }
 
     /// Whether the user can change or delete anyone's servers in the namespace, which is whether

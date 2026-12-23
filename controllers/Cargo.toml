@@ -25,7 +25,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 wtransport = "0.7.2"
 # Only used for plain HTTP inside the cluster, so no TLS.
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
-jsonwebtoken = { version = "11.1.0", default-features = false, features = ["rust_crypto", "use_pem"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 prometheus-client = "0.26.0"
 
