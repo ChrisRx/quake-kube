@@ -1,0 +1,78 @@
+Let the server drop the client at an address.
+
+Browser clients reach the server through a gateway, which relays each from
+an address of its own and sees when one leaves without saying so, e.g. by
+closing the tab. The server only notices once the client times out, and the
+status command doesn't tell the gateway's clients apart, since it leaves
+out their ports. dropaddress takes the address with its port.
+
+diff --git a/code/server/sv_ccmds.c b/code/server/sv_ccmds.c
+index 6ae530c..34983c0 100644
+--- a/code/server/sv_ccmds.c
++++ b/code/server/sv_ccmds.c
+@@ -1155,6 +1155,49 @@ static int SV_Strlen( const char *str ) {
+ 	return count;
+ }
+ 
++/*
++==================
++SV_DropAddress_f
++
++Drops the client at an address, port included. The gateway that relays browser
++clients has an address of its own for each, and sees when one leaves without
++saying so, e.g. by closing the tab, which the server would otherwise only
++notice once the client times out.
++==================
++*/
++static void SV_DropAddress_f( void ) {
++	client_t	*cl;
++	netadr_t	adr;
++	int			i;
++
++	// make sure server is running
++	if ( !com_sv_running->integer ) {
++		Com_Printf( "Server is not running.\n" );
++		return;
++	}
++
++	// only an address given with its port names one client
++	if ( Cmd_Argc() != 2 || NET_StringToAdr( Cmd_Argv(1), &adr, NA_UNSPEC ) != 1 ) {
++		Com_Printf ("Usage: %s <address:port>\n", Cmd_Argv(0));
++		return;
++	}
++
++	for (i=0,cl=svs.clients ; i < sv_maxclients->integer ; i++,cl++)
++	{
++		if ( cl->state < CS_CONNECTED ) {
++			continue;
++		}
++		if ( !NET_CompareAdr( adr, cl->netchan.remoteAddress ) ) {
++			continue;
++		}
++		SV_DropClient( cl, "disconnected" );
++		cl->lastPacketTime = svs.time;	// in case there is a funny zombie
++		return;
++	}
++
++	Com_Printf( "No client at %s\n", Cmd_Argv(1) );
++}
++
+ /*
+ ================
+ SV_Status_f
+@@ -1534,6 +1577,7 @@ void SV_AddOperatorCommands( void ) {
+ 	Cmd_AddCommand ("kicknum", SV_KickNum_f);
+ 	Cmd_AddCommand ("clientkick", SV_KickNum_f); // Legacy command
+ 	Cmd_AddCommand ("status", SV_Status_f);
++	Cmd_AddCommand ("dropaddress", SV_DropAddress_f);
+ 	Cmd_AddCommand ("serverinfo", SV_Serverinfo_f);
+ 	Cmd_AddCommand ("systeminfo", SV_Systeminfo_f);
+ 	Cmd_AddCommand ("dumpuser", SV_DumpUser_f);
+@@ -1578,6 +1622,7 @@ void SV_RemoveOperatorCommands( void ) {
+ 	Cmd_RemoveCommand ("kick");
+ 	Cmd_RemoveCommand ("kicknum");
+ 	Cmd_RemoveCommand ("clientkick");
++	Cmd_RemoveCommand ("dropaddress");
+ 	Cmd_RemoveCommand ("kickall");
+ 	Cmd_RemoveCommand ("kickbots");
+ 	Cmd_RemoveCommand ("banUser");

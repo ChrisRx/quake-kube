@@ -92,6 +92,23 @@ fn parse_status(s: &str) -> Status {
     Status { info, players }
 }
 
+/// Runs a console command on a server, which checks the rcon password, and returns what the
+/// command printed. The password goes over the network in the clear, like any rcon password.
+pub async fn rcon(
+    addr: SocketAddr,
+    password: &str,
+    command: &str,
+    wait: Duration,
+) -> std::io::Result<String> {
+    query(
+        addr,
+        wait,
+        &format!("rcon \"{password}\" {command}"),
+        |cmd| Some(cmd.strip_prefix("print\n")?.trim_end().to_owned()),
+    )
+    .await
+}
+
 /// Sends an out-of-band command and returns the first reply parse accepts.
 async fn query<T>(
     addr: SocketAddr,
@@ -167,6 +184,32 @@ pub fn servers_response(servers: &[SocketAddr], extended: bool) -> Vec<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn runs_console_commands() {
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let answer = tokio::spawn(async move {
+            let mut buf = [0u8; 1024];
+            let (len, from) = server.recv_from(&mut buf).await.unwrap();
+            let reply = oob(b"print\nbroadcast: print \"ranger^7 disconnected\\n\"\n");
+            server.send_to(&reply, from).await.unwrap();
+            buf[..len].to_vec()
+        });
+        let printed = rcon(
+            addr,
+            "secret",
+            "dropaddress 10.0.0.7:4000",
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(printed, "broadcast: print \"ranger^7 disconnected\\n\"");
+        assert_eq!(
+            answer.await.unwrap(),
+            oob(b"rcon \"secret\" dropaddress 10.0.0.7:4000")
+        );
+    }
 
     #[test]
     fn parses_info_response() {

@@ -122,6 +122,17 @@ WebSocket, where one lost packet holds up everything behind it. Since the
 servers only ever see UDP, they're plain ioquake3 servers that native clients
 can join too.
 
+A server can't tell a closed browser tab from a client that's busy loading a map,
+so on its own it keeps the player for a few minutes, until its timeout. The
+gateway does see the browser's connection end, so it tells the server to drop the
+player, with the server's rcon password and a `dropaddress` command the
+servers' ioquake3 is patched to have. That takes the address the gateway relays
+the client from, since every browser client shares the gateway's IP address and
+only their ports differ. It only happens for servers in the web app's namespace,
+where the gateway can read the password. A browser that vanishes without closing
+its WebTransport session, e.g. when the network drops, is noticed after 30
+seconds.
+
 ### Changing a server
 
 A server's owner can change it from the web app's server list, or from the game's

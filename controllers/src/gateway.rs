@@ -25,6 +25,7 @@ use kube::api::PostParams;
 use kube::runtime::reflector::{self, ObjectRef, Store};
 use kube::runtime::WatchStreamExt;
 use serde_json::json;
+use std::net::SocketAddr;
 use tokio::net::{TcpListener, UdpSocket};
 use tracing::*;
 
@@ -243,7 +244,11 @@ pub async fn run(client: Client, config: Config) -> anyhow::Result<()> {
 
     let webtransport = if config.gateway.webtransport.enabled {
         let webtransport = WebTransport::new(config.gateway.webtransport.clone()).await?;
-        tokio::spawn(webtransport.clone().serve(store.clone(), auth.clone()));
+        tokio::spawn(
+            webtransport
+                .clone()
+                .serve(client.clone(), store.clone(), auth.clone()),
+        );
         tokio::spawn(webtransport.clone().rotate_certificates());
         Some(webtransport)
     } else {
@@ -1478,21 +1483,66 @@ async fn relay(
     ws.protocols(["binary"])
         .on_upgrade(move |socket| async move {
             debug!(%target, "browser client connected");
-            if let Err(error) = relay_traffic(socket, &target).await {
+            let relayed = async {
+                let server = registry::lookup(&target).await?;
+                let udp = connect_udp(server).await?;
+                let result = relay_traffic(socket, &udp).await;
+                drop_client(&gateway.client, &namespace, &name, server, &udp).await;
+                result
+            };
+            if let Err(error) = relayed.await {
                 debug!(%target, "browser client disconnected: {error}");
             }
         })
 }
 
-async fn relay_traffic(ws: WebSocket, target: &str) -> anyhow::Result<()> {
-    let addr = registry::lookup(target).await?;
-    let udp = UdpSocket::bind(if addr.is_ipv4() {
+/// Opens the socket a browser client's packets are relayed to a game server from. Each client
+/// gets its own, so the server tells them apart by its port.
+pub async fn connect_udp(server: SocketAddr) -> std::io::Result<UdpSocket> {
+    let udp = UdpSocket::bind(if server.is_ipv4() {
         "0.0.0.0:0"
     } else {
         "[::]:0"
     })
     .await?;
-    udp.connect(addr).await?;
+    udp.connect(server).await?;
+    Ok(udp)
+}
+
+/// How long a server gets to answer that it dropped a client.
+const DROP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Tells a game server that the browser client relayed through a socket has left. The server
+/// can't tell a closed tab from a client that's busy loading a map, so it would otherwise keep
+/// the player, and count them, until its timeout of a few minutes. A client that left through
+/// the menu is already gone, and the server says so.
+pub async fn drop_client(
+    client: &Client,
+    namespace: &str,
+    name: &str,
+    server: SocketAddr,
+    udp: &UdpSocket,
+) {
+    let dropped = async {
+        let relay = udp.local_addr()?;
+        // Only readable in the web app's namespace, so servers elsewhere wait for the timeout.
+        let secret = Api::<Secret>::namespaced(client.clone(), namespace)
+            .get(name)
+            .await?;
+        let password = (secret.data.as_ref())
+            .and_then(|data| data.get("rconPassword"))
+            .map(|password| String::from_utf8_lossy(&password.0).into_owned())
+            .ok_or_else(|| anyhow::anyhow!("the server's secret has no rcon password"))?;
+        let command = format!("dropaddress {relay}");
+        anyhow::Ok(protocol::rcon(server, &password, &command, DROP_TIMEOUT).await?)
+    };
+    match dropped.await {
+        Ok(answer) => debug!(%namespace, server = %name, "dropped browser client: {answer}"),
+        Err(error) => debug!(%namespace, server = %name, "dropping browser client failed: {error}"),
+    }
+}
+
+async fn relay_traffic(ws: WebSocket, udp: &UdpSocket) -> anyhow::Result<()> {
     let (mut to_client, mut from_client) = ws.split();
 
     let upstream = async {
