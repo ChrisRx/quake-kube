@@ -176,14 +176,16 @@ func writeStruct(v reflect.Value) ([]byte, error) {
 	var b bytes.Buffer
 	for i := 0; i < v.Type().NumField(); i++ {
 		fv := v.Field(i)
-		switch fv.Kind() {
-		case reflect.Struct:
+		// A duration is a struct, but it's written as one value.
+		_, isDuration := fv.Interface().(metav1.Duration)
+		switch kind := fv.Kind(); {
+		case kind == reflect.Struct && !isDuration:
 			data, err := writeStruct(fv)
 			if err != nil {
 				return nil, err
 			}
 			b.Write(data)
-		case reflect.Map:
+		case kind == reflect.Map:
 			cvars := fv.Interface().(map[string]string)
 			for _, name := range slices.Sorted(maps.Keys(cvars)) {
 				if !cvarName.MatchString(name) {
@@ -191,7 +193,7 @@ func writeStruct(v reflect.Value) ([]byte, error) {
 				}
 				fmt.Fprintf(&b, "seta %s %s\n", name, quote(cvars[name]))
 			}
-		case reflect.Slice:
+		case kind == reflect.Slice:
 			switch val := fv.Interface().(type) {
 			case Maps:
 				data, err := val.Marshal()
