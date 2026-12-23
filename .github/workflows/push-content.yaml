@@ -17,9 +17,7 @@ on:
 
 jobs:
   multiarch:
-    # Not ubuntu-latest: on 26.04, rootless buildah from the nix store fails
-    # with "mkdir /run/containers: permission denied" and nothing is pushed.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
@@ -66,15 +64,9 @@ jobs:
           if [ "$(cat downloads.json)" != null ]; then
             nix build --keep-going --no-link "$(jq -r .drv downloads.json)^out"
           fi
-      # Ubuntu 24.04 only allows unprivileged user namespaces for programs with an
-      # AppArmor profile, which buildah from the nix store doesn't have. flocken
-      # pushes the images with rootless buildah, which needs one.
-      - name: Allow user namespaces
-        if: steps.published.outputs.skip != 'true'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and push
         if: steps.published.outputs.skip != 'true'
-        run: nix run --impure .#manifests.${{ matrix.image }}
+        run: nix run .#manifests.${{ matrix.image }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
       # When they all downloaded, the link farm is pinned, so the cache keeps them.

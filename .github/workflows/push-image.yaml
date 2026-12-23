@@ -13,9 +13,7 @@ on:
 
 jobs:
   multiarch:
-    # Not ubuntu-latest: on 26.04, rootless buildah from the nix store fails
-    # with "mkdir /run/containers: permission denied" and nothing is pushed.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
@@ -35,27 +33,12 @@ jobs:
           name: quake-kube
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           pushFilter: '(-content-[^/]*$|\.tar\.gz$|-layer$|\.zip$|\.pk3$|-source$)'
-      # Ubuntu 24.04 only allows unprivileged user namespaces for programs with an
-      # AppArmor profile, which buildah from the nix store doesn't have. flocken
-      # pushes the images with rootless buildah, which needs one.
-      - name: Allow user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Builds the image for x86_64 and aarch64, cross compiling for aarch64, and
-      # pushes them as one multi-arch image tagged with the branch and latest.
-      - run: nix run --impure .#manifests.${{ matrix.image }}
+      # pushes them as one multi-arch image tagged with the branch and latest. It
+      # fails unless the registry then has what was pushed (see nix/push-image.sh).
+      - run: nix run .#manifests.${{ matrix.image }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # flocken's script carries on when buildah fails, and the job passes with
-      # nothing pushed. Each platform's image is annotated with its commit.
-      - name: Check the image was pushed
-        run: |
-          image="ghcr.io/chrisrx/quake-kube-${{ matrix.image }}:${GITHUB_REF_NAME}"
-          revision=$(skopeo inspect --raw "docker://${image}" |
-            jq -r '.manifests[0].annotations["org.opencontainers.image.revision"]')
-          if [ "${revision}" != "${GITHUB_SHA}" ]; then
-            echo "::error::${image} is from ${revision:-nothing}, not ${GITHUB_SHA}"
-            exit 1
-          fi
 
   # Publishes the chart once the images are pushed:
   #   helm install quake-kube oci://ghcr.io/chrisrx/quake-kube
