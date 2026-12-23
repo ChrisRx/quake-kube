@@ -44,10 +44,12 @@ maps:
 `
 
 const expectedConfig = `seta fraglimit "25"
+seta timelimit "15"
 seta bot_minplayers "0"
 seta bot_nochat "0"
 seta g_forcerespawn "0"
 seta g_gametype "0"
+seta g_inactivity "600"
 seta g_log ""
 seta g_motd "Welcome to Quake Kube"
 seta g_password ""
@@ -129,6 +131,30 @@ func TestModConfigMarshal(t *testing.T) {
 	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("config is missing %q:\n%s", want, data)
+		}
+	}
+}
+
+func TestDurations(t *testing.T) {
+	for config, want := range map[string][]string{
+		"fragLimit: 10":                    {"seta timelimit \"15\"\n", "seta g_inactivity \"600\"\n"},
+		"timeLimit: 20m":                   {"seta timelimit \"20\"\n"},
+		"game: {inactivity: 90s}":          {"seta g_inactivity \"90\"\n"},
+		"timeLimit: 0s":                    {"seta timelimit \"0\"\n"},
+		"maps: [{name: a, timeLimit: 5m}]": {"seta timelimit \"15\"\n", "timelimit 5 ; map a"},
+	} {
+		cfg, err := ParseConfig([]byte(config))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := cfg.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range want {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("config for %q is missing %q:\n%s", config, want, data)
+			}
 		}
 	}
 }
