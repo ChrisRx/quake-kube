@@ -95,7 +95,8 @@ documents its settings, including:
   [authentication](authentication.md)
 - `gateway.idleTimeout`: how long a server created from the web app can go
   without players before it's deleted (30m by default), or empty to keep
-  servers until someone deletes them
+  servers until someone deletes them. Admins can
+  [pin](web-app.md#idle-servers) servers to keep them.
 - `gameServers.exposure`: how native clients reach game servers, and the port
   range servers get their external ports from when they share an address (see
   [Exposing Game Servers](networking.md))

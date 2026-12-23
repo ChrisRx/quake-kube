@@ -41,6 +41,9 @@ Servers created from the web app before authentication was turned on have no
 owner, so only admins can change or delete them. Nobody can change or delete
 servers created with `kubectl` from the web app, including admins.
 
+Only admins can pin a server, which keeps it when it's
+[idle](web-app.md#idle-servers). Its owner can't, unless they're an admin.
+
 `gateway.maxServersPerUser` limits how many servers each person can have at
 once, alongside `gateway.maxServers` for everyone together. Admins have the same
 limit.

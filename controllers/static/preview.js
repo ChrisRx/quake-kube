@@ -133,6 +133,8 @@
       manageable: !server.deletedAt,
       settings: server.deletedAt ? null : settings,
       deletesAt: null,
+      pinned: false,
+      pinnable: false,
     };
   }
 
@@ -145,6 +147,7 @@
         maxServers: MAX_SERVERS,
         maxServersPerUser: null,
         idleTimeout: null,
+        canPin: false,
         presets,
       });
     }

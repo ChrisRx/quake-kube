@@ -117,4 +117,15 @@ Servers created from the web app are deleted after nobody has played on them for
 list says how long is left once a server is empty, and the time starts over when
 someone joins. Servers that never started are deleted the same way.
 
+Admins can keep a server with **Pin**, in the list or when creating or editing
+it, and let it go again with **Unpin**, which starts its time over. Without
+[authentication](authentication.md), anyone who reaches the web app can. A
+pinned server still counts towards `gateway.maxServers` and its owner's
+`gateway.maxServersPerUser`. Pinning sets the server's `quake.kube/pinned`
+annotation, so `kubectl` works too:
+
+```sh
+kubectl annotate quakeserver friday-night quake.kube/pinned=true
+```
+
 Servers created with `kubectl` are never deleted for being idle.
