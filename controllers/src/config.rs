@@ -16,6 +16,8 @@ pub struct Config {
     #[serde(default)]
     pub master: MasterConfig,
     #[serde(default)]
+    pub metrics: MetricsConfig,
+    #[serde(default)]
     pub gateway: GatewayConfig,
 }
 
@@ -296,6 +298,21 @@ impl Default for MasterConfig {
             port: Self::default_port(),
             address: None,
         }
+    }
+}
+
+/// Settings for the controller's Prometheus metrics.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MetricsConfig {
+    /// HTTP port the controller serves /metrics on.
+    pub port: u16,
+}
+
+impl Default for MetricsConfig {
+    fn default() -> Self {
+        // Not the gateway's default, so both can run on one machine.
+        MetricsConfig { port: 9090 }
     }
 }
 

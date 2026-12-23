@@ -61,6 +61,8 @@ spec:
             - name: master
               containerPort: {{ .Values.master.port }}
               protocol: UDP
+            - name: metrics
+              containerPort: 9090
           volumeMounts:
             - name: config
               mountPath: /etc/quake-kube

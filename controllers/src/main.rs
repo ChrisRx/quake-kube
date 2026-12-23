@@ -13,6 +13,7 @@ mod error;
 mod gateway;
 mod levelshots;
 mod master;
+mod metrics;
 pub mod prelude;
 mod protocol;
 mod quake_server;
