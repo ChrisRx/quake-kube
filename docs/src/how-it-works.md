@@ -101,7 +101,7 @@ Each game server's pod runs the `q3` command from the game server image:
   counts down before shutting the server down.
 
 `q3 run` also serves, on port 8080, the server's content and info for browser
-clients, its maps' levelshots, its [Prometheus metrics](troubleshooting.md#metrics),
+clients, its maps' levelshots, its [Prometheus metrics](troubleshooting.md#game-servers),
 and a gRPC health check for the pod's probes.
 
 When the configuration changes, `q3 run` changes the running server from its

@@ -104,5 +104,8 @@ documents its settings, including:
   reach the gateway (see
   [Publish the web app](getting-started.md#publish-the-web-app))
 - `controller.logLevel` and `gateway.logLevel`: log filters, in `RUST_LOG` syntax
+- `controller.metrics.serviceMonitor`: a ServiceMonitor for the controller's
+  metrics, for the Prometheus Operator (see
+  [Metrics](troubleshooting.md#metrics))
 - `crds.install` and `crds.keep`: whether the chart installs the CRD, and keeps it
   when uninstalled

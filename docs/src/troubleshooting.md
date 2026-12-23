@@ -22,7 +22,53 @@ kubectl logs deployment/<server> --container content
 
 ## Metrics
 
-Each game server serves Prometheus metrics on port 8080, at `/metrics`, along with
+### The controller
+
+The controller serves Prometheus metrics for the whole cluster on port 9090, at
+`/metrics`, through the `<release>-controller-metrics` Service:
+
+| Metric | Type | |
+|---|---|---|
+| `quake_kube_servers` | Gauge | How many QuakeServers there are, with a `ready` label that's `true` for the ones running |
+| `quake_kube_server_players` | Gauge | People playing on each running server, not counting bots |
+| `quake_kube_server_bots` | Gauge | Bots on each running server |
+| `quake_kube_server_max_players` | Gauge | How many players, with bots, each running server has room for |
+| `quake_kube_reconciles_total` | Counter | How many times servers were reconciled, with a `result` label, `ok` or `error` |
+| `quake_kube_reconcile_duration_seconds` | Histogram | How long reconciling a server took |
+
+The per-server metrics have `namespace` and `server` labels. They come from the
+info the controller asks each running server for every 30 seconds, or sooner when
+a server changes, so they can be that far behind. A server that isn't answering
+has none.
+
+For example, the servers running, and everyone playing:
+
+```promql
+quake_kube_servers{ready="true"}
+sum(quake_kube_server_players)
+```
+
+With the Prometheus Operator, the chart can create the ServiceMonitor:
+
+```yaml
+controller:
+  metrics:
+    serviceMonitor:
+      enabled: true
+      # Whatever your Prometheus selects ServiceMonitors by, if anything.
+      labels:
+        release: kube-prometheus-stack
+```
+
+It sets `honorLabels`, so the per-server metrics keep their own `namespace`
+label. When scraping the Service another way, do the same, or the servers'
+namespace ends up in `exported_namespace`.
+
+The gateway doesn't have metrics.
+
+### Game servers
+
+Each game server serves its own metrics on port 8080, at `/metrics`, along with
 Go's runtime metrics:
 
 | Metric | Type | |
@@ -33,7 +79,7 @@ Go's runtime metrics:
 | `quake_config_reloads` | Counter | How many times the server's configuration changed |
 
 The player metrics keep a player's last value until the pod is replaced, so they
-still have players who've left. The controller and gateway don't have metrics.
+still have players who've left.
 
 Game servers' Services can be found by their labels. With the Prometheus
 Operator:

@@ -1,0 +1,28 @@
+{{- with .Values.controller.metrics.serviceMonitor }}
+{{- if .enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "chart.fullname" $ }}-controller
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "chart.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: controller-metrics
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "chart.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: controller-metrics
+  endpoints:
+    - port: metrics
+      # Keep the game servers' namespace label rather than replacing it with the
+      # controller's.
+      honorLabels: true
+      {{- with .interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}
+{{- end }}

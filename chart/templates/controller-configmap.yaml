@@ -12,6 +12,8 @@ data:
       port: {{ .Values.master.port }}
       # Game servers send heartbeats here so the list refreshes when they change.
       address: {{ printf "%s-master.%s.svc:%v" (include "chart.fullname" .) .Release.Namespace .Values.master.port | quote }}
+    metrics:
+      port: 9090
     gateway:
       port: 8080
       namespace: {{ .Values.gateway.namespace | default .Release.Namespace | quote }}

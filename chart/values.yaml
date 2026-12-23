@@ -18,6 +18,18 @@ controller:
     tag: ""
   # Log filter, in RUST_LOG syntax, e.g. "info,quake_kube_controller=debug".
   logLevel: info
+  # The controller's Prometheus metrics, which the <release>-controller-metrics
+  # Service always serves.
+  metrics:
+    # A ServiceMonitor for the Prometheus Operator, whose CRDs must be
+    # installed.
+    serviceMonitor:
+      enabled: false
+      # Added to the ServiceMonitor, e.g. the release label a Prometheus
+      # selects its ServiceMonitors by.
+      labels: {}
+      # How often to scrape, e.g. 30s. Prometheus's own default when empty.
+      interval: ""
   podAnnotations: {}
   podLabels: {}
   podSecurityContext:

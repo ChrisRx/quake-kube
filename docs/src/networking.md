@@ -13,6 +13,7 @@ connect to them directly over UDP.
 | Master server | 27950 (`master.port`) | UDP | `<release>-master` | Native clients' server browsers |
 | Game | 27960, or from `portRange` | UDP | `<server>-game` | Native clients |
 | Content, info and metrics | 8080 | TCP | `<server>` | The gateway and Prometheus, inside the cluster |
+| The controller's metrics | 9090 | TCP | `<release>-controller-metrics` | Prometheus, inside the cluster |
 
 Check that firewalls and security groups allow the UDP ports.
 

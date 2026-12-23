@@ -1,15 +1,18 @@
 use crate::master;
+use crate::metrics::{self, Metrics};
 use crate::prelude::*;
 use crate::registry::Registry;
 use anyhow::Context as _;
-use tokio::net::UdpSocket;
+use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::Mutex;
+use tokio::time::Instant;
 use tracing::*;
 
 pub struct Context {
     pub client: Client,
     pub config: Config,
     pub registry: Arc<Registry>,
+    pub metrics: Metrics,
     /// Held while allocating a port so concurrent reconciles can't pick the same one.
     pub port_lock: Mutex<()>,
 }
@@ -31,6 +34,14 @@ pub async fn run(client: Client, config: Config) -> anyhow::Result<()> {
     tokio::spawn(registry.clone().poll());
     let master = master::serve(socket, registry.clone());
 
+    let metrics = Metrics::default();
+    let listener = TcpListener::bind(("0.0.0.0", config.metrics.port)).await?;
+    info!("metrics listening on {}", listener.local_addr()?);
+    let metrics_server = metrics::serve(
+        listener,
+        metrics.registry(controller.store(), registry.clone()),
+    );
+
     let controller = controller
         .shutdown_on_signal()
         .run(
@@ -40,6 +51,7 @@ pub async fn run(client: Client, config: Config) -> anyhow::Result<()> {
                 client,
                 config,
                 registry,
+                metrics,
                 port_lock: Mutex::new(()),
             }),
         )
@@ -52,11 +64,14 @@ pub async fn run(client: Client, config: Config) -> anyhow::Result<()> {
     tokio::select! {
         _ = controller => Ok(()),
         res = master => Ok(res.context("master server failed")?),
+        res = metrics_server => Ok(res.context("metrics server failed")?),
     }
 }
 
 async fn reconcile(quake_server: Arc<QuakeServer>, ctx: Arc<Context>) -> Result<Action> {
+    let started = Instant::now();
     let result = quake_server.reconcile(ctx.clone()).await;
+    ctx.metrics.reconciled(started.elapsed(), result.is_ok());
     // A server without a port never gets a pod, so say why in its status.
     if let Err(error @ Error::PortsExhausted(_)) = &result {
         let message = error.to_string();
