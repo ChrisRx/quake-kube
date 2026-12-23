@@ -45,7 +45,7 @@ subjects:
 {{- if gt (int .Values.gateway.maxServers) 0 }}
 ---
 # Creating, changing and deleting servers, only in the namespace the web app
-# uses. Patching marks servers idle.
+# uses. Patching marks servers idle or pinned.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -93,8 +93,8 @@ subjects:
 {{- end }}
 {{- if ne .Values.gateway.auth.mode "none" }}
 ---
-# Admins, who can delete anyone's servers from the web app. Bind it to people
-# in the web app's namespace, or set gateway.auth.admins.
+# Admins, who can pin, change and delete anyone's servers from the web app.
+# Bind it to people in the web app's namespace, or set gateway.auth.admins.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

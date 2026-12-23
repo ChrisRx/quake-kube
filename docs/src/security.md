@@ -56,7 +56,7 @@ The chart's roles:
 | Controller | Cluster | Read QuakeServers and update their status, manage the Deployments, Services and Secrets of game servers, and read pods and nodes |
 | Gateway | Cluster | Read QuakeServers, and ask the API server who's an admin when authentication is on |
 | Gateway | `gateway.namespace` | Create, change and delete QuakeServers, read Secrets, run the pods that make map pictures, and keep their results in ConfigMaps |
-| `<release>-admin` | Bound to `gateway.auth.admins` | Read and delete QuakeServers |
+| `<release>-admin` | Bound to `gateway.auth.admins` | Read and delete QuakeServers, which also lets them pin servers in the web app |
 
 The gateway's Role can read every Secret in its namespace, since RBAC can't limit
 it to the servers' Secrets. If the release namespace has other Secrets, give the

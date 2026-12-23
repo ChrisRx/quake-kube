@@ -248,6 +248,7 @@
       }
       .actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 8px;
       }
       button,
@@ -335,6 +336,17 @@
         background: var(--bg);
         border: 1px solid var(--line);
         border-radius: 0;
+      }
+      .check {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .check input {
+        width: auto;
+        margin: 0;
+        accent-color: var(--accent);
       }
       select:disabled {
         opacity: 0.6;
@@ -501,6 +513,7 @@
           <label>Time limit, min <input name="timeLimit" type="number" min="1" max="999" placeholder="Default" inputmode="numeric" data-step="5" data-start="10"></label>
           <label>Capture limit <input name="captureLimit" type="number" min="1" max="999" placeholder="Default" inputmode="numeric" data-start="8"></label>
           <label>Max players <input name="maxPlayers" type="number" min="1" max="64" placeholder="Default" inputmode="numeric" data-start="8"></label>
+          <label class="check" id="pin-field" hidden><input name="pinned" type="checkbox"> Pin, so it's kept when nobody's playing</label>
           <p class="note" id="edit-note" hidden></p>
           <p class="error" id="create-error" aria-live="polite"></p>
           <div class="form-actions">
@@ -536,6 +549,7 @@
         </button>
         <div class="actions">
           <a class="button play">Play</a>
+          <button type="button" class="secondary pin" hidden>Pin</button>
           <button type="button" class="secondary edit" hidden>Edit</button>
           <button type="button" class="secondary delete" hidden>Delete</button>
         </div>
@@ -644,7 +658,9 @@
           if (s.needsPassword) details.append(detail("password", "yes"));
         }
         if (s.owner) details.append(detail("owner", s.owner));
-        if (s.deletesAt) {
+        if (s.pinned) {
+          details.append(detail("pinned", "yes"));
+        } else if (s.deletesAt) {
           const left = s.deletesAt - Date.now();
           details.append(detail("idle", left > 0 ? `deleted in ${minutes(left)}` : "deleting"));
         }
@@ -655,6 +671,13 @@
         const play = el.querySelector(".play");
         play.href = preview?.playUrl(s) ?? `/play/${s.namespace}/${s.name}/`;
         play.classList.toggle("disabled", !s.ready || s.map == null);
+        const pin = el.querySelector(".pin");
+        pin.hidden = !s.pinnable;
+        pin.textContent = s.pinned ? "Unpin" : "Pin";
+        pin.title = s.pinned
+          ? "Let this server be deleted when nobody's playing"
+          : "Keep this server when nobody's playing";
+        pin.addEventListener("click", () => setPinned(s, pin));
         const edit = el.querySelector(".edit");
         edit.hidden = !s.settings || !config.presets.some((p) => p.name === s.settings.preset);
         edit.addEventListener("click", () => openServerDialog(s));
@@ -672,6 +695,22 @@
           el.append(panel);
         }
         return el;
+      }
+
+      // Pins a server, which keeps it when it's idle, or unpins it. The list shows the change
+      // right away, since the gateway hears of it a moment later.
+      async function setPinned(s, button) {
+        button.disabled = true;
+        try {
+          const response = await fetch(`${serverUrl(s)}/pin`, { method: s.pinned ? "DELETE" : "PUT" });
+          if (!response.ok) throw new Error();
+          s.pinned = !s.pinned;
+          s.deletesAt = null;
+          render();
+        } catch {
+          button.disabled = false;
+          button.textContent = s.pinned ? "Couldn't unpin" : "Couldn't pin";
+        }
       }
 
       function toggle(s) {
@@ -834,6 +873,7 @@
         hint.textContent = hints.join(" ");
         hint.hidden = hints.length === 0;
         if (!config.canCreate) return;
+        document.getElementById("pin-field").hidden = !config.canPin;
         const select = document.getElementById("presets");
         select.replaceChildren(...config.presets.map((p) => new Option(p.title, p.name)));
         select.addEventListener("change", () => showPreset());
@@ -942,6 +982,7 @@
           presets.value = settings.preset;
           showPreset({ maps: settings.maps, gameType: settings.gameType });
           showEditNote();
+          form.elements.namedItem("pinned").checked = !!server.pinned;
           for (const [name, value] of Object.entries(settings)) {
             const field = form.elements.namedItem(name);
             if (field && !["preset", "gameType"].includes(name) && value != null) field.value = value;
@@ -1011,6 +1052,9 @@
           document.getElementById("create-error").textContent = "Pick at least one map.";
           return;
         }
+        // Only admins are offered pinning. Left out, a server stays as it is.
+        delete data.pinned;
+        if (config.canPin) data.pinned = form.elements.namedItem("pinned").checked;
         data.bots = Number(data.bots ?? 0);
         data.botSkill = data.botSkill ? Number(data.botSkill) : null;
         // Blank limits mean the game's defaults.

@@ -178,7 +178,8 @@ whose files it didn't download, unless it reads files as it needs them.
 
 Servers created from the web app are deleted after nobody has played on them for
 `gateway.idleTimeout`, 30 minutes by default. That includes servers that never
-start. Kubernetes deletes their pods and Services with them.
+start. Kubernetes deletes their pods and Services with them. Servers an admin
+pinned, which have the `quake.kube/pinned` annotation, are kept.
 
 ### Levelshots
 

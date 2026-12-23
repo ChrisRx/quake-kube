@@ -81,7 +81,8 @@ gateway:
   maxServersPerUser: null
   # Servers created from the web app are deleted after nobody has played on
   # them for this long, e.g. 30m or 2h, including servers that never started.
-  # Empty keeps them until someone deletes them.
+  # Empty keeps them until someone deletes them. Admins can pin servers in
+  # the web app to keep them (see auth.admins).
   idleTimeout: 30m
   # The games offered when creating a server. Each game type sets a type
   # (g_gametype, a name or a mod's number) and/or cvars, e.g. CPMA's
@@ -456,7 +457,8 @@ gateway:
       # Header with the user's groups, separated by commas, e.g.
       # X-Forwarded-Groups, for admins bound by group.
       groups: ""
-    # Admins can delete anyone's servers from the web app. They're whoever
+    # Admins can change and delete anyone's servers from the web app, and pin
+    # servers so they aren't deleted for being idle. They're whoever
     # RBAC lets delete QuakeServers in the web app's namespace, which these
     # users and groups are bound to.
     admins:

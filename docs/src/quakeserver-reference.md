@@ -145,3 +145,4 @@ The gateway keeps these on servers created from the web app:
 | `quake.kube/game-type` | Annotation | The name of the preset's game type |
 | `quake.kube/owner` | Annotation | The email address of whoever created it, with [authentication](authentication.md) |
 | `quake.kube/idle-since` | Annotation | Since when nobody has been on the server, removed when someone joins |
+| `quake.kube/pinned` | Annotation | `true` on servers an admin pinned, which aren't deleted for being idle |

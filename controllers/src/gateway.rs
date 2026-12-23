@@ -46,6 +46,10 @@ const GAME_TYPE_ANNOTATION: &str = "quake.kube/game-type";
 /// every gateway replica counts down to deleting it from the same time.
 const IDLE_SINCE_ANNOTATION: &str = "quake.kube/idle-since";
 
+/// Annotation on servers created from the web app that an admin pinned, which aren't deleted
+/// for being idle.
+const PINNED_ANNOTATION: &str = "quake.kube/pinned";
+
 /// How often servers created from the web app are checked for players.
 const IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -208,6 +212,23 @@ fn idle_since(server: &QuakeServer) -> Option<Timestamp> {
         .ok()
 }
 
+fn pinned(server: &QuakeServer) -> bool {
+    server
+        .annotations()
+        .get(PINNED_ANNOTATION)
+        .map(String::as_str)
+        == Some("true")
+}
+
+/// Whether someone can pin a server, so it isn't deleted for being idle: an admin, or anyone
+/// when the gateway doesn't know who people are, and only servers created from the web app,
+/// since no others are deleted for being idle.
+fn pinnable(gateway: &Gateway, server: &QuakeServer, user: Option<&User>, admin: bool) -> bool {
+    created_here(server)
+        && server.namespace().as_deref() == Some(gateway.config.namespace.as_str())
+        && (user.is_none() || admin)
+}
+
 fn owner(server: &QuakeServer) -> Option<&str> {
     server
         .annotations()
@@ -321,6 +342,10 @@ pub async fn run(client: Client, config: Config) -> anyhow::Result<()> {
             "/api/servers/{namespace}/{name}",
             axum::routing::patch(update_server).delete(delete_server),
         )
+        .route(
+            "/api/servers/{namespace}/{name}/pin",
+            axum::routing::put(pin_server).delete(unpin_server),
+        )
         .route("/api/servers/{namespace}/{name}/status", get(server_status))
         .route(
             "/api/presets/{preset}/levelshots/{file}",
@@ -356,7 +381,7 @@ pub async fn cleanup(client: Client, config: Config) -> anyhow::Result<()> {
 
 /// Deletes servers created from the web app once nobody has played on them for the idle
 /// timeout. A server that never starts, e.g. because its content fails to download, has no
-/// players either, so it's cleaned up too.
+/// players either, so it's cleaned up too. Pinned servers are kept.
 async fn delete_idle_servers(gateway: Arc<Gateway>) {
     let Some(idle_timeout) = gateway.config.idle_timeout else {
         return;
@@ -375,7 +400,8 @@ async fn delete_idle_servers(gateway: Arc<Gateway>) {
             let name = server.name_any();
             let since = idle_since(&server);
             // The annotation's new value, null to remove it.
-            let annotation = if humans(&gateway, &server) > 0 {
+            // A pinned server isn't idle, so it gets the whole timeout once it's unpinned.
+            let annotation = if pinned(&server) || humans(&gateway, &server) > 0 {
                 since.is_some().then_some(serde_json::Value::Null)
             } else {
                 match since {
@@ -430,6 +456,8 @@ struct AppConfig<'a> {
     max_servers_per_user: Option<usize>,
     /// Seconds without players before a server created from the web app is deleted.
     idle_timeout: Option<u64>,
+    /// Whether the user can pin servers, so they aren't deleted for being idle.
+    can_pin: bool,
     presets: Vec<PresetView<'a>>,
 }
 
@@ -460,6 +488,12 @@ struct GameTypeView<'a> {
 async fn app_config(State(gateway): State<Arc<Gateway>>, Identity(user): Identity) -> Response {
     let config = &gateway.config;
     let user_known = user.is_some();
+    // Without a timeout, nothing's deleted for being idle.
+    let can_pin = config.idle_timeout.is_some()
+        && match &user {
+            Some(user) => gateway.auth.is_admin(user, &config.namespace).await,
+            None => true,
+        };
     Json(AppConfig {
         user: user.map(|user| user.email),
         native_clients: gateway.native_clients,
@@ -468,6 +502,7 @@ async fn app_config(State(gateway): State<Arc<Gateway>>, Identity(user): Identit
         // Only applies when the gateway knows who people are.
         max_servers_per_user: user_known.then_some(config.max_servers_per_user).flatten(),
         idle_timeout: config.idle_timeout.map(|timeout| timeout.as_secs()),
+        can_pin,
         presets: preset_views(&gateway),
     })
     .into_response()
@@ -533,6 +568,10 @@ struct ServerView {
     settings: Option<ServerSettings>,
     /// When it'll be deleted for having no players, in milliseconds since the epoch.
     deletes_at: Option<i64>,
+    /// Whether it's kept when it has no players.
+    pinned: bool,
+    /// Whether the user can pin and unpin it.
+    pinnable: bool,
 }
 
 async fn list_servers(
@@ -555,7 +594,8 @@ async fn list_servers(
             let deletes_at = gateway
                 .config
                 .idle_timeout
-                .filter(|_| created_here(qs) && in_namespace && humans(&gateway, qs) == 0);
+                .filter(|_| created_here(qs) && in_namespace && !pinned(qs))
+                .filter(|_| humans(&gateway, qs) == 0);
             let deletes_at = deletes_at.map(|timeout| {
                 idle_since(qs).unwrap_or(now).as_millisecond() + timeout.as_millis() as i64
             });
@@ -606,6 +646,10 @@ async fn list_servers(
                 manageable,
                 settings: manageable.then(|| ServerSettings::of(qs)),
                 deletes_at,
+                pinned: pinned(qs),
+                // Without a timeout, nothing's deleted for being idle.
+                pinnable: gateway.config.idle_timeout.is_some()
+                    && pinnable(&gateway, qs, user.as_ref(), admin),
             }
         })
         .collect();
@@ -689,6 +733,10 @@ struct ServerSettings {
     capture_limit: Option<i32>,
     #[serde(default)]
     max_players: Option<i32>,
+    /// Whether to pin the server, so it isn't deleted for being idle, or to leave that as it
+    /// is when unset. Only in requests: the list says whether a server is pinned.
+    #[serde(default, skip_serializing)]
+    pinned: Option<bool>,
 }
 
 impl ServerSettings {
@@ -714,6 +762,7 @@ impl ServerSettings {
                 .and_then(|limit| limit.strip_suffix('m')?.parse().ok()),
             capture_limit: map.and_then(|map| map.capture_limit),
             max_players: spec.server.as_ref().and_then(|server| server.max_clients),
+            pinned: None,
         }
     }
 
@@ -804,6 +853,19 @@ async fn create_server(
         return Err((StatusCode::BAD_REQUEST, "unknown game".to_owned()));
     };
     let (game_type, hostname) = request.validate(preset)?;
+    let pin = request.pinned == Some(true);
+    if pin {
+        let admin = match &user {
+            Some(user) => gateway.auth.is_admin(user, &config.namespace).await,
+            None => true,
+        };
+        if !admin {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "only admins can pin servers".to_owned(),
+            ));
+        }
+    }
     let created: Vec<_> = gateway
         .store
         .state()
@@ -850,6 +912,9 @@ async fn create_server(
         annotations.insert(GAME_TYPE_ANNOTATION.to_owned(), game_type.name.clone());
         if let Some(user) = &user {
             annotations.insert(OWNER_ANNOTATION.to_owned(), user.email.clone());
+        }
+        if pin {
+            annotations.insert(PINNED_ANNOTATION.to_owned(), "true".to_owned());
         }
         match api.create(&PostParams::default(), &server).await {
             Ok(_) => {
@@ -959,6 +1024,70 @@ async fn delete_server(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn pin_server(
+    State(gateway): State<Arc<Gateway>>,
+    Identity(user): Identity,
+    Path((namespace, name)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    set_pinned(&gateway, user.as_ref(), &namespace, &name, true).await
+}
+
+async fn unpin_server(
+    State(gateway): State<Arc<Gateway>>,
+    Identity(user): Identity,
+    Path((namespace, name)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    set_pinned(&gateway, user.as_ref(), &namespace, &name, false).await
+}
+
+/// Pins a server, so it isn't deleted for being idle, or unpins it, which starts its idle
+/// timeout over.
+async fn set_pinned(
+    gateway: &Gateway,
+    user: Option<&User>,
+    namespace: &str,
+    name: &str,
+    pin: bool,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let server = gateway
+        .server(namespace, name)
+        .map_err(|status| (status, "no such server".to_owned()))?;
+    let admin = match user {
+        Some(user) => gateway.auth.is_admin(user, namespace).await,
+        None => false,
+    };
+    if !pinnable(gateway, &server, user, admin) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "only servers created here can be pinned, by an admin".to_owned(),
+        ));
+    }
+    let annotations = if pin {
+        json!({ PINNED_ANNOTATION: "true", IDLE_SINCE_ANNOTATION: null })
+    } else {
+        json!({ PINNED_ANNOTATION: null })
+    };
+    let patch = json!({ "metadata": { "annotations": annotations } });
+    Api::<QuakeServer>::namespaced(gateway.client.clone(), namespace)
+        .patch(name, &PatchParams::default(), &Patch::Merge(patch))
+        .await
+        .map_err(|error| {
+            warn!("pinning server failed: {error}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "pinning the server failed".to_owned(),
+            )
+        })?;
+    info!(
+        %namespace,
+        server = %name,
+        user = user.map(|user| user.email.as_str()),
+        "{} server",
+        if pin { "pinned" } else { "unpinned" }
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// How a change to a server's settings took effect.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1007,6 +1136,20 @@ async fn update_server(
             )
         })?;
     let (game_type, hostname) = request.validate(preset)?;
+    // Whoever can change a server can't pin it unless they're an admin.
+    let pin = request.pinned.filter(|&pin| pin != pinned(&server));
+    if pin.is_some() {
+        let admin = match &user {
+            Some(user) => gateway.auth.is_admin(user, &namespace).await,
+            None => false,
+        };
+        if !pinnable(&gateway, &server, user.as_ref(), admin) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "only admins can pin servers".to_owned(),
+            ));
+        }
+    }
 
     // Replaced rather than patched, so the old game type's cvars go, and with the version
     // from the cache, so a change made meanwhile isn't overwritten.
@@ -1019,6 +1162,17 @@ async fn update_server(
     updated
         .labels_mut()
         .insert(PRESET_LABEL.to_owned(), preset.name.clone());
+    match pin {
+        Some(true) => {
+            let annotations = updated.annotations_mut();
+            annotations.insert(PINNED_ANNOTATION.to_owned(), "true".to_owned());
+            annotations.remove(IDLE_SINCE_ANNOTATION);
+        }
+        Some(false) => {
+            updated.annotations_mut().remove(PINNED_ANNOTATION);
+        }
+        None => {}
+    }
     // With its new generation, which the config sent to the server is stamped with.
     let updated = Api::<QuakeServer>::namespaced(gateway.client.clone(), &namespace)
         .replace(&name, &PostParams::default(), &updated)
@@ -1664,6 +1818,18 @@ mod tests {
     }
 
     #[test]
+    fn pins_by_annotation() {
+        let mut server = QuakeServer::new("duel", Default::default());
+        assert!(!pinned(&server));
+        for (value, expected) in [("true", true), ("false", false), ("", false)] {
+            server
+                .annotations_mut()
+                .insert(PINNED_ANNOTATION.to_owned(), value.to_owned());
+            assert_eq!(pinned(&server), expected, "{value:?}");
+        }
+    }
+
+    #[test]
     fn tells_bots_by_ping() {
         let players = |pings: &[i32]| -> Vec<protocol::Player> {
             (pings.iter())
@@ -1729,6 +1895,7 @@ mod tests {
             time_limit: Some(15),
             capture_limit: Some(0),
             max_players: None,
+            pinned: None,
         };
         let (game_type, hostname) = settings.validate(&preset).unwrap();
         assert_eq!(hostname, "Friday");
