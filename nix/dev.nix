@@ -21,7 +21,6 @@ let
     nixpkgs = input "nixpkgs";
     gomod2nix = input "gomod2nix";
     crane = input "crane";
-    flocken = input "flocken";
     system = builtins.currentSystem;
   };
 in

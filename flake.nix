@@ -6,8 +6,6 @@
   inputs.gomod2nix.url = "github:nix-community/gomod2nix";
   inputs.gomod2nix.inputs.nixpkgs.follows = "nixpkgs";
   inputs.gomod2nix.inputs.flake-utils.follows = "flake-utils";
-  inputs.flocken.url = "github:mirkolenz/flocken/v2";
-  inputs.flocken.inputs.nixpkgs.follows = "nixpkgs";
   inputs.crane.url = "github:ipetkov/crane";
 
   outputs =
@@ -16,7 +14,6 @@
       nixpkgs,
       flake-utils,
       gomod2nix,
-      flocken,
       crane,
     }:
     (flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (
@@ -27,7 +24,6 @@
             nixpkgs
             gomod2nix
             crane
-            flocken
             system
             ;
         };

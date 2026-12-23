@@ -39,10 +39,16 @@ jobs:
       - name: Lint and test
         run: nix develop .#ci --command task lint test
 
-  # Checks the flake and builds the images, which are otherwise only built
-  # when they're pushed from main.
+  # Checks the flake, builds the images and pushes them to a registry of the
+  # job's own, the way they're pushed to ghcr.io from main, so a change that
+  # breaks publishing, e.g. a new runner image, fails here first.
   flake:
     runs-on: ubuntu-latest
+    services:
+      registry:
+        image: registry:3
+        ports:
+          - 5000:5000
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -60,3 +66,17 @@ jobs:
         run: nix flake check
       - name: Build the images
         run: nix build --print-build-logs .#server-image .#controller-image
+      - name: Push the images to the job's registry
+        env:
+          REGISTRY: localhost:5000
+          REGISTRY_INSECURE: "true"
+        run: |
+          for image in server controller; do
+            nix run --print-build-logs ".#manifests.${image}"
+            # What a cluster would pull: both platforms, built from this commit.
+            skopeo inspect --raw --tls-verify=false \
+              "docker://localhost:5000/chrisrx/quake-kube-${image}:${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}" |
+              jq -e --arg revision "$GITHUB_SHA" '
+                ([.manifests[].platform.architecture] | sort) == ["amd64", "arm64"]
+                and all(.manifests[]; .annotations["org.opencontainers.image.revision"] == $revision)'
+          done

@@ -35,8 +35,12 @@ and every platform's are in `images`, e.g. `.#images.aarch64.server`. The
 `Push Image` and `Push Content Images` workflows run:
 
 ```shell
-GITHUB_ACTOR=... GITHUB_TOKEN=... VERSION=v1.0.0 nix run --impure .#manifests.controller
+GITHUB_ACTOR=... GITHUB_TOKEN=... VERSION=v1.0.0 nix run .#manifests.controller
 ```
+
+`REGISTRY` pushes them somewhere else, e.g. `localhost:5000` with
+`REGISTRY_INSECURE=true` for a registry without TLS, which is how pull requests
+try the push.
 
 A flake only sees the files git tracks, so new files are left out until
 they're added. `nix/dev.nix` builds the same packages from the working tree,

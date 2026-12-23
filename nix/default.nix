@@ -4,7 +4,6 @@
   nixpkgs,
   gomod2nix,
   crane,
-  flocken,
   system,
 }:
 
@@ -71,34 +70,40 @@ let
   images = lib.mapAttrs (_: target: (packagesFor target).images) platforms;
 
   # Pushes an image for every platform to ghcr.io as a multi-arch image, e.g.
-  #   GITHUB_ACTOR=... GITHUB_TOKEN=... nix run --impure .#manifests.server
-  # It's tagged with the version and, on the default branch, latest.
-  #
-  # flocken's GitHub support is left off: it fetches the repository's details from
-  # the GitHub API without a token, which CI's shared addresses get rate limited on.
-  # Its branch still comes from GITHUB_REF_NAME.
+  #   GITHUB_ACTOR=... GITHUB_TOKEN=... nix run .#manifests.server
+  # It's tagged with the version, the branch and, on the default branch, latest.
+  # See push-image.sh for what it reads from the environment.
   manifest =
     image: repo: version:
-    flocken.legacyPackages.${system}.mkDockerManifest {
-      # Off, but flocken reads the token regardless.
-      github.token = "";
-      registries."ghcr.io" = {
-        enable = true;
-        inherit repo;
-        username = builtins.getEnv "GITHUB_ACTOR";
-        password = builtins.getEnv "GITHUB_TOKEN";
-      };
-      annotations.org.opencontainers.image = {
-        title = lib.last (lib.splitString "/" repo);
-        description = "Quake 3 on Kubernetes";
-        source = "https://github.com/ChrisRx/quake-kube";
-        url = "https://chrisrx.github.io/quake-kube/";
-        authors = "https://github.com/ChrisRx";
-        vendor = "ChrisRx";
-        licenses = "Apache-2.0";
-      };
-      inherit version;
-      images = lib.mapAttrsToList (_: platformImages: platformImages.${image}) images;
+    pkgs.writeShellApplication {
+      name = "push-${image}-image";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.git
+        pkgs.jq
+        pkgs.skopeo
+      ];
+      text = ''
+        set -- ${
+          lib.escapeShellArgs (
+            [
+              repo
+              version
+              (builtins.toJSON {
+                title = lib.last (lib.splitString "/" repo);
+                description = "Quake 3 on Kubernetes";
+                source = "https://github.com/ChrisRx/quake-kube";
+                url = "https://chrisrx.github.io/quake-kube/";
+                authors = "https://github.com/ChrisRx";
+                vendor = "ChrisRx";
+                licenses = "Apache-2.0";
+              })
+            ]
+            ++ lib.mapAttrsToList (_: platformImages: "${platformImages.${image}}") images
+          )
+        }
+        ${builtins.readFile ./push-image.sh}
+      '';
     };
 in
 {
@@ -131,9 +136,10 @@ in
   };
 
   manifests = {
-    # Release versions come from the VERSION environment variable, e.g. a git tag.
-    server = manifest "server" "chrisrx/quake-kube-server" (builtins.getEnv "VERSION");
-    controller = manifest "controller" "chrisrx/quake-kube-controller" (builtins.getEnv "VERSION");
+    # Release versions come from the VERSION environment variable when they're pushed, e.g.
+    # a git tag.
+    server = manifest "server" "chrisrx/quake-kube-server" "";
+    controller = manifest "controller" "chrisrx/quake-kube-controller" "";
     # Content images are tagged with their mod's version.
     urban-terror = manifest "urban-terror" "chrisrx/quake-kube-urban-terror" content.urban-terror.version;
     cpma = manifest "cpma" "chrisrx/quake-kube-cpma" content.cpma.version;
