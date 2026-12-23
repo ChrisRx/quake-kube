@@ -5,6 +5,7 @@
 
 use crate::auth::Auth;
 use crate::config::WebTransportConfig;
+use crate::gateway;
 use crate::prelude::*;
 use crate::quake_server::GAME_PORT;
 use crate::registry;
@@ -59,13 +60,19 @@ impl WebTransport {
     }
 
     /// Accepts sessions for /play/<namespace>/<name>, relaying each to that server.
-    pub async fn serve(self: Arc<Self>, store: Store<QuakeServer>, auth: Arc<Auth>) {
+    pub async fn serve(
+        self: Arc<Self>,
+        client: Client,
+        store: Store<QuakeServer>,
+        auth: Arc<Auth>,
+    ) {
         loop {
             let incoming = self.endpoint.accept().await;
+            let client = client.clone();
             let store = store.clone();
             let auth = auth.clone();
             tokio::spawn(async move {
-                if let Err(error) = handle_session(incoming, store, &auth).await {
+                if let Err(error) = handle_session(incoming, client, store, &auth).await {
                     debug!("webtransport session ended: {error}");
                 }
             });
@@ -147,6 +154,7 @@ fn server_config(config: &WebTransportConfig, identity: Identity) -> ServerConfi
 
 async fn handle_session(
     incoming: IncomingSession,
+    client: Client,
     store: Store<QuakeServer>,
     auth: &Auth,
 ) -> anyhow::Result<()> {
@@ -180,15 +188,11 @@ async fn handle_session(
     let connection = request.accept().await?;
     debug!(%target, "browser client connected over webtransport");
 
-    let addr = registry::lookup(&target).await?;
-    let udp = UdpSocket::bind(if addr.is_ipv4() {
-        "0.0.0.0:0"
-    } else {
-        "[::]:0"
-    })
-    .await?;
-    udp.connect(addr).await?;
-    relay(connection, Arc::new(udp)).await
+    let server = registry::lookup(&target).await?;
+    let udp = Arc::new(gateway::connect_udp(server).await?);
+    let result = relay(connection, udp.clone()).await;
+    gateway::drop_client(&client, &namespace, &name, server, &udp).await;
+    result
 }
 
 async fn relay(connection: Connection, udp: Arc<UdpSocket>) -> anyhow::Result<()> {
