@@ -27,3 +27,5 @@ result
 .cache/
 hack/k3d/local-ca.crt
 dist/
+# Wrangler's cache, from running it in the checkout
+.wrangler/
