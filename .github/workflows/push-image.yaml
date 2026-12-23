@@ -13,7 +13,9 @@ on:
 
 jobs:
   multiarch:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: on 26.04, rootless buildah from the nix store fails
+    # with "mkdir /run/containers: permission denied" and nothing is pushed.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -43,6 +45,17 @@ jobs:
       - run: nix run --impure .#manifests.${{ matrix.image }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # flocken's script carries on when buildah fails, and the job passes with
+      # nothing pushed. Each platform's image is annotated with its commit.
+      - name: Check the image was pushed
+        run: |
+          image="ghcr.io/chrisrx/quake-kube-${{ matrix.image }}:${GITHUB_REF_NAME}"
+          revision=$(skopeo inspect --raw "docker://${image}" |
+            jq -r '.manifests[0].annotations["org.opencontainers.image.revision"]')
+          if [ "${revision}" != "${GITHUB_SHA}" ]; then
+            echo "::error::${image} is from ${revision:-nothing}, not ${GITHUB_SHA}"
+            exit 1
+          fi
 
   # Publishes the chart once the images are pushed:
   #   helm install quake-kube oci://ghcr.io/chrisrx/quake-kube

@@ -17,7 +17,9 @@ on:
 
 jobs:
   multiarch:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: on 26.04, rootless buildah from the nix store fails
+    # with "mkdir /run/containers: permission denied" and nothing is pushed.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
